@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#18232b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Kolam ABC locator</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a field instrument, calm and legible in sun
+   IDEA: a surveyor's handheld plan with a live position fix
+   PICTURE: the pond plan itself, your dot and facing cone, a line to the chosen culvert
+   COLOUR and TYPE: drawing ink, concrete floor, safety orange culverts, teal for you; Barlow
+   LAYOUT: plan fills the top, an instrument panel underneath with fix, calibration and nearest culverts */
+:root{color-scheme:light dark;--bg:light-dark(#fbfbf8,#10161a);--ink:light-dark(#18232b,#e4ebee);--mut:light-dark(#5d6b73,#97a6ad);
+--floor:light-dark(#e9e6df,#1d2529);--grid:light-dark(#d5d1c8,#2b363b);--wall:light-dark(#5b5f60,#8d979b);--line:light-dark(#d9d6cf,#2a3438);
+--acc:light-dark(#e2580f,#ff8a3d);--me:light-dark(#0b7a8f,#39c6df);--card:light-dark(#fff,#151d21)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Barlow,system-ui,sans-serif;display:flex;flex-direction:column;overflow:hidden;
+ padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
+header{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line)}
+h1{font:600 22px/1.1 "Barlow Condensed",Barlow,sans-serif;margin:0;flex:1}
+.map{position:relative;flex:1 1 55%;min-height:240px;background:var(--bg);touch-action:none}
+.map svg{position:absolute;inset:0;width:100%;height:100%}
+.tools{position:absolute;right:10px;top:10px;display:flex;flex-direction:column;gap:8px}
+.tools button{width:44px;height:44px;padding:0;font-size:20px}
+.panel{flex:0 1 45%;overflow:auto;border-top:1px solid var(--line);padding:10px 12px calc(12px + env(safe-area-inset-bottom))}
+button,select{font:500 15px Barlow;min-height:44px;padding:0 14px;border-radius:6px;border:1px solid var(--ink);background:var(--ink);color:var(--bg);cursor:pointer}
+button.ghost,select{background:var(--card);color:var(--ink);border-color:var(--line)}
+button.on{background:var(--me);border-color:var(--me);color:#fff}
+button:focus-visible,select:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.fix{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:10px}
+.fix div{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px 8px}
+.fix b{display:block;font:600 22px/1.1 "Barlow Condensed";font-variant-numeric:tabular-nums}
+.fix span{font-size:13px;color:var(--mut)}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+.msg{font-size:14px;color:var(--mut);margin:4px 0 8px}
+.msg.warn{color:var(--acc)}
+ol{list-style:none;margin:0;padding:0}
+li{display:grid;grid-template-columns:3.2em minmax(0,1fr) auto;gap:8px;align-items:center;padding:8px 6px;border-bottom:1px solid var(--line);cursor:pointer}
+li.sel{background:color-mix(in srgb,var(--acc) 16%,transparent)}
+li .id{font-weight:600}li .d{font:600 20px "Barlow Condensed";text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+li small{color:var(--mut);display:block;font-size:13px}
+.dir{font-weight:600}
+h2{font:600 18px "Barlow Condensed";margin:12px 0 4px}
+@media(min-width:900px){body{flex-direction:row;flex-wrap:wrap}header{width:100%}.map{flex:1 1 60%;height:calc(100% - 62px)}.panel{flex:0 0 400px;height:calc(100% - 62px);border-top:0;border-left:1px solid var(--line)}}
+@media(prefers-reduced-motion:no-preference){#me{transition:transform .6s ease-out}}
+</style>
+</head>
+<body>
+<header><h1>Kolam ABC locator</h1><button id="start">Start</button></header>
+<div class="map" id="map"><svg id="svg" aria-label="Pond plan with your position"></svg>
+ <div class="tools"><button class="ghost" id="zin" aria-label="Zoom in">+</button><button class="ghost" id="zout" aria-label="Zoom out">−</button><button class="ghost" id="rot" aria-label="Change map rotation" title="Rotation">⟲</button><button class="ghost" id="follow" aria-label="Follow my position" title="Follow me">◎</button></div>
+</div>
+<section class="panel">
+ <div class="fix">
+  <div><b id="acc">–</b><span>GPS accuracy</span></div>
+  <div><b id="pos">–</b><span>Your X, Y (m)</span></div>
+  <div><b id="hdg">–</b><span id="hdgl">Facing</span></div>
+ </div>
+ <p class="msg" id="msg">Tap Start, then allow location and motion access. Works outdoors on a phone opened over https.</p>
+ <div class="row">
+  <select id="corner" aria-label="Corner you are standing at">
+   <option value="SW">I'm at the south-west corner</option><option value="SE">I'm at the south-east corner</option>
+   <option value="NW">I'm at the north-west corner</option><option value="NE">I'm at the north-east corner</option>
+  </select>
+  <button class="ghost" id="cal">Calibrate here</button>
+  <button class="ghost" id="clr">Clear calibration</button>
+  <button class="ghost" id="demo">Demo walk</button>
+ </div>
+ <h2>Nearest culverts</h2>
+ <ol id="list"><li style="cursor:default"><span></span><span>Waiting for your position…</span><span></span></li></ol>
+ <p class="msg">Directions are clock positions from the way the phone's top edge points (12 o'clock is straight ahead). Without a compass they show the compass bearing instead. Plan positions are about ±1–1.5 m; phone GPS adds 3–5 m unless calibrated.</p>
+</section>
+<script>
+{
+// ---- geometry: plan frame X along the south wall from the SW inside corner, Y at right angles (metres) ----
+const LAT0=3.007171,LON0=101.386706,MLAT=110576.18,MLON=111259.42;
+const TH=Math.atan2(20.12,52.63); // plan X axis, radians north of east (bearing 69.1°)
+const BX=90-TH*180/Math.PI;        // bearing of plan X axis
+const PG=[[0,0],[56.3,0],[56.3,7.9],[40.7,26.3],[35.7,43.3],[-4.6,34.1],[-0.6,17.9]];
+const CORN={SW:[0,0],SE:[56.3,0],NW:[-4.6,34.1],NE:[35.7,43.3]};
+// id,x,y,kind(p pipe,r ring,u standing,s small),len,dia,axis°,label,confidence
+const D=[['C0',4.0,9.6,'s',.4,.4,0,'pipe piece',1],['C1',6.2,21.9,'r',.6,.65,90,'ring',3],['C2',8.1,29.9,'s',.5,.5,0,'pipe piece',3],['C3',5.3,28.2,'s',.5,.5,0,'pipe piece',2],
+['C4',12.0,21.0,'p',1.0,.6,60,'pipe',3],['C5',6.9,9.1,'u',.45,.45,0,'standing pipe',3],['C6',17.9,26.9,'u',.75,.75,0,'large standing culvert',3],['C7',12.4,11.5,'p',1.2,.65,0,'large pipe',3],
+['S1',13.7,29.0,'s',.4,.4,0,'stump',3],['S4',12.5,14.0,'s',.4,.4,0,'stump',1],['C9',24.9,27.9,'p',1.0,.6,0,'pipe',2],['C21',22.5,27.2,'s',.6,.6,0,'small ring',1],
+['C10',17.8,12.0,'u',.65,.65,0,'standing culvert',3],['C12',22.8,12.1,'p',1.2,.65,0,'large pipe',3],['C14',28.8,11.5,'u',.6,.6,0,'standing culvert',3],['C11',29.1,27.6,'p',1.1,.65,90,'red-crusted pipe',3],
+['C20',24.2,34.2,'s',.5,.5,0,'pipe piece',2],['C13',33.2,25.3,'r',.7,.6,60,'ring',3],['C18',34.9,21.6,'r',.7,.6,0,'ring',2],['C16',35.7,12.0,'p',1.2,.65,0,'large pipe',3],
+['C15',39.8,15.9,'r',.7,.7,20,'ring',2],['C19',40.5,24.1,'s',.5,.5,0,'small piece',1],['S6',36.4,35.6,'s',.4,.4,0,'small piece',1],['S7',37.8,32.1,'s',.6,.6,0,'basin / piece',1],['C17',29.6,5.2,'s',.4,.4,0,'pipe piece',1]];
+const O=[['Raft',0.9,25.0,3.5,1.9],['Tray',15.0,12.2,1.8,.7],['Aerator',29.6,39.4,1.4,1.4],['Aerator',49.8,2.9,1.4,1.4],['Aerator',1.9,3.6,1.4,1.4]];
+const toPlan=(lat,lon)=>{const E=(lon-LON0)*MLON,N=(lat-LAT0)*MLAT;return[E*Math.cos(TH)+N*Math.sin(TH),-E*Math.sin(TH)+N*Math.cos(TH)]};
+const bearingOf=(dx,dy)=>((BX-Math.atan2(dy,dx)*180/Math.PI)%360+360)%360; // plan vector -> compass bearing
+const $=s=>document.querySelector(s);
+const store={get(k,d){try{const v=localStorage.getItem(k);return v===null?d:JSON.parse(v)}catch(_){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(_){}}};
+let off=store.get('pondOff',[0,0]);
+let me=null,acc=null,raw=null,hd=null,sel=store.get('pondSel',null),mode=store.get('pondRot',0),zoom=1,follow=false,watch=null,demoT=null,fixes=[];
+const svg=$('#svg');
+const ROT=['Plan view','North up','Heading up'];
+function rotDeg(){if(mode===1)return BX-90;if(mode===2&&hd!=null)return BX-90-hd+0;return 0}
+// screen: sx=x, sy=-y; rotating world by r (deg, clockwise on screen)
+function draw(){
+ const r=rotDeg(), W=svg.clientWidth||360, H=svg.clientHeight||400;
+ let cx=26,cy=-21,span=70/zoom;
+ if(follow&&me){cx=me[0];cy=-me[1]}
+ const asp=W/H,vw=asp>=1?span*asp:span,vh=asp>=1?span:span/asp;
+ svg.setAttribute('viewBox',`${cx-vw/2} ${cy-vh/2} ${vw} ${vh}`);
+ const ut=`rotate(${-r} ${cx} ${cy})`, cr=t=>`rotate(${r})`;
+ const pts=PG.map(p=>`${p[0]},${-p[1]}`).join(' ');
+ let g=`<defs><clipPath id="cp"><polygon points="${pts}"/></clipPath></defs><g transform="${ut}"><polygon points="${pts}" fill="var(--floor)"/><g clip-path="url(#cp)">`;
+ for(let x=-10;x<=60;x+=5)g+=`<line x1="${x}" y1="5" x2="${x}" y2="-50" stroke="var(--grid)" stroke-width=".08"/>`;
+ for(let y=0;y<=45;y+=5)g+=`<line x1="-10" y1="${-y}" x2="60" y2="${-y}" stroke="var(--grid)" stroke-width=".08"/>`;
+ g+=`</g><polygon points="${pts}" fill="none" stroke="var(--wall)" stroke-width=".45" stroke-linejoin="round"/>`;
+ const lab=(x,y,t,sz,col,anchor='middle')=>`<text transform="translate(${x} ${-y}) ${cr()}" font-size="${sz}" text-anchor="${anchor}" fill="${col}">${t}</text>`;
+ g+=lab(28,-2.6,'South wall (trees)',1.3,'var(--mut)')+lab(14,36.5,'North (red roof)',1.3,'var(--mut)')+lab(-7.5,17,'West',1.3,'var(--mut)')+lab(53,17,'East',1.3,'var(--mut)');
+ O.forEach(o=>g+=`<rect x="${o[1]-o[3]/2}" y="${-o[2]-o[4]/2}" width="${o[3]}" height="${o[4]}" rx="${o[0]==='Aerator'?.7:.15}" fill="var(--me)" opacity=".35"/>`);
+ D.forEach(d=>{const s=sel===d[0];let sh=(d[3]==='p'||d[3]==='r')?`<rect x="${-d[4]/2}" y="${-d[5]/2}" width="${d[4]}" height="${d[5]}" rx=".08" transform="rotate(${-d[6]})" fill="var(--acc)"/>`:`<circle r="${Math.max(d[4]/2,.3)}" fill="var(--acc)" opacity="${d[3]==='s'?.55:1}"/>`;
+  g+=`<g class="cv" data-id="${d[0]}" transform="translate(${d[1]} ${-d[2]})"><circle r="1.6" fill="transparent"/>${sh}${s?`<circle r="1.5" fill="none" stroke="var(--acc)" stroke-width=".18"/>`:''}<text transform="${cr()}" x=".7" y="-.6" font-size="${d[3]==='s'?.9:1.15}" font-weight="600" fill="var(--ink)">${d[0]}</text></g>`});
+ if(me){
+  const t=sel&&D.find(d=>d[0]===sel);
+  if(t){const dist=Math.hypot(t[1]-me[0],t[2]-me[1]);g+=`<line x1="${me[0]}" y1="${-me[1]}" x2="${t[1]}" y2="${-t[2]}" stroke="var(--acc)" stroke-width=".22" stroke-dasharray=".6 .4"/>`+lab((me[0]+t[1])/2,(me[1]+t[2])/2+.8,dist.toFixed(1)+' m',1.3,'var(--acc)')}
+  g+=`<circle cx="${me[0]}" cy="${-me[1]}" r="${Math.max(acc||0,.5)}" fill="var(--me)" opacity=".15" stroke="var(--me)" stroke-width=".1"/>`;
+  if(hd!=null){const a=(BX-hd)*Math.PI/180,L=5;const p=(da)=>[me[0]+L*Math.cos(a+da),-(me[1]+L*Math.sin(a+da))];const p1=p(.35),p2=p(-.35);
+   g+=`<path d="M${me[0]} ${-me[1]} L${p1[0]} ${p1[1]} A${L} ${L} 0 0 1 ${p2[0]} ${p2[1]} Z" fill="var(--me)" opacity=".3"/>`}
+  g+=`<circle cx="${me[0]}" cy="${-me[1]}" r=".75" fill="var(--me)" stroke="#fff" stroke-width=".3"/>`;
+ }
+ svg.innerHTML=g+'</g>';
+}
+function clock(b){if(hd==null){const n=['N','NE','E','SE','S','SW','W','NW'][Math.round(b/45)%8];return `${n} ${Math.round(b)}°`}
+ let h=Math.round(((b-hd)%360+360)%360/30)%12;return `${h===0?12:h} o'clock`}
+function panel(){
+ $('#acc').textContent=acc==null?'–':`±${acc<10?acc.toFixed(1):Math.round(acc)} m`;
+ $('#pos').textContent=me?`${me[0].toFixed(1)}, ${me[1].toFixed(1)}`:'–';
+ $('#hdg').textContent=hd==null?'–':`${Math.round(hd)}°`;$('#hdgl').textContent=hd==null?'Facing (no compass)':'Facing (compass)';
+ if(!me)return;
+ const L=D.filter(d=>d[3]!=='s'||d[0]===sel).map(d=>{const dx=d[1]-me[0],dy=d[2]-me[1];return{d,dist:Math.hypot(dx,dy),b:bearingOf(dx,dy)}}).sort((a,b)=>a.dist-b.dist).slice(0,8);
+ $('#list').innerHTML=L.map(o=>`<li tabindex="0" data-id="${o.d[0]}" class="${sel===o.d[0]?'sel':''}"><span class="id">${o.d[0]}</span><span><span class="dir">${clock(o.b)}</span><small>${o.d[7]}${o.d[8]===1?' · low confidence':''}</small></span><span class="d">${o.dist.toFixed(1)} m</span></li>`).join('');
+}
+function setMsg(t,w){const m=$('#msg');m.textContent=t;m.className='msg'+(w?' warn':'')}
+function onFix(lat,lon,a){
+ raw=toPlan(lat,lon);const now=Date.now();fixes.push({p:raw,a:Math.max(a,1),t:now});fixes=fixes.filter(f=>now-f.t<8000);
+ let sw=0,sx=0,sy=0;for(const f of fixes){const w=1/(f.a*f.a);sw+=w;sx+=w*f.p[0];sy+=w*f.p[1]}
+ const avg=[sx/sw,sy/sw],lastMove=Math.hypot(raw[0]-avg[0],raw[1]-avg[1]);
+ const base=lastMove>6?raw:avg; me=[base[0]+off[0],base[1]+off[1]];acc=a;
+ const cent=[26,21];if(Math.hypot(me[0]-cent[0],me[1]-cent[1])>250)setMsg('Your position is far from the pond. Location works, but you need to be at Kolam ABC to use it.',true);
+ else setMsg(a>12?'GPS is weak here (common under the canopy roof). Step into the open for a few seconds.':(off[0]||off[1]?'Tracking, with corner calibration applied.':'Tracking. For better accuracy, stand at a corner and tap Calibrate here.'),a>12);
+ draw();panel();
+}
+function startGPS(){
+ if(!('geolocation' in navigator)){setMsg('This browser has no location access.',true);return}
+ if(!window.isSecureContext){setMsg('Location needs the page to be opened over https.',true);return}
+ watch=navigator.geolocation.watchPosition(p=>onFix(p.coords.latitude,p.coords.longitude,p.coords.accuracy),
+  e=>setMsg(e.code===1?'Location permission was refused. Allow it in your browser settings for this site.':'No GPS fix yet. Keep the phone in the open.',true),{enableHighAccuracy:true,maximumAge:0,timeout:20000});
+}
+function onOri(e){let h=null;if(typeof e.webkitCompassHeading==='number')h=e.webkitCompassHeading;else if(e.absolute&&e.alpha!=null)h=360-e.alpha;
+ if(h==null)return;const so=(screen.orientation&&screen.orientation.angle)||0;hd=((h+so)%360+360)%360;if(mode===2||me){draw();panel()}}
+async function startCompass(){
+ try{if(typeof DeviceOrientationEvent!=='undefined'&&typeof DeviceOrientationEvent.requestPermission==='function'){const r=await DeviceOrientationEvent.requestPermission();if(r!=='granted')return}}catch(_){return}
+ window.addEventListener('deviceorientationabsolute',onOri);window.addEventListener('deviceorientation',onOri);
+}
+$('#start').addEventListener('click',async()=>{stopDemo();await startCompass();startGPS();$('#start').textContent='Running';$('#start').disabled=true;setMsg('Waiting for the first GPS fix…')});
+$('#cal').addEventListener('click',()=>{if(!raw){setMsg('Wait for a GPS fix first, then calibrate.',true);return}
+ const c=CORN[$('#corner').value];const base=fixes.length?(()=>{let sw=0,sx=0,sy=0;for(const f of fixes){const w=1/(f.a*f.a);sw+=w;sx+=w*f.p[0];sy+=w*f.p[1]}return[sx/sw,sy/sw]})():raw;
+ off=[c[0]-base[0],c[1]-base[1]];store.set('pondOff',off);me=[c[0],c[1]];setMsg(`Calibrated: shifted ${Math.hypot(...off).toFixed(1)} m. Redo it if you move far or after a few minutes.`);draw();panel()});
+$('#clr').addEventListener('click',()=>{off=[0,0];store.set('pondOff',off);setMsg('Calibration cleared.');if(raw)onFix(...planToLL(raw),acc||5)});
+function planToLL(p){const E=p[0]*Math.cos(TH)-p[1]*Math.sin(TH),N=p[0]*Math.sin(TH)+p[1]*Math.cos(TH);return[LAT0+N/MLAT,LON0+E/MLON]}
+// demo: walk along the deck, 2 m outside the walls, with GPS-like jitter
+const PATH=[[-2,-2],[58.3,-2],[58.3,8.6],[42.3,27.5],[37,45.5],[-6.6,36],[-2.6,18]];
+function stopDemo(){if(demoT){clearInterval(demoT);demoT=null;$('#demo').classList.remove('on')}}
+$('#demo').addEventListener('click',()=>{if(demoT){stopDemo();return}
+ $('#demo').classList.add('on');let s=0;const segs=PATH.map((p,i)=>{const q=PATH[(i+1)%PATH.length];return{p,q,l:Math.hypot(q[0]-p[0],q[1]-p[1])}}),tot=segs.reduce((a,b)=>a+b.l,0);
+ demoT=setInterval(()=>{s=(s+1.2)%tot;let r=s,sg=segs[0];for(sg of segs){if(r<=sg.l)break;r-=sg.l}const t=r/sg.l,x=sg.p[0]+(sg.q[0]-sg.p[0])*t,y=sg.p[1]+(sg.q[1]-sg.p[1])*t;
+  hd=bearingOf(-(sg.q[1]-sg.p[1]),sg.q[0]-sg.p[0]);const j=()=>(Math.random()-.5)*2;const ll=planToLL([x+j(),y+j()]);onFix(ll[0],ll[1],3.5);setMsg('Demo walk around the deck, with simulated GPS. Tap Demo walk again to stop.')},1000)});
+$('#zin').addEventListener('click',()=>{zoom=Math.min(zoom*1.5,6);draw()});
+$('#zout').addEventListener('click',()=>{zoom=Math.max(zoom/1.5,.6);draw()});
+$('#follow').addEventListener('click',()=>{follow=!follow;$('#follow').classList.toggle('on',follow);if(follow&&zoom<2)zoom=2;draw()});
+$('#rot').addEventListener('click',()=>{mode=(mode+1)%3;store.set('pondRot',mode);setMsg(`Map: ${ROT[mode]}${mode===2&&hd==null?' (needs the compass, so this shows plan view until the compass starts)':''}.`);draw()});
+function pick(id){sel=sel===id?null:id;store.set('pondSel',sel);draw();panel()}
+svg.addEventListener('click',e=>{const g=e.target.closest('g.cv');if(g)pick(g.dataset.id)});
+$('#list').addEventListener('click',e=>{const l=e.target.closest('li[data-id]');if(l)pick(l.dataset.id)});
+$('#list').addEventListener('keydown',e=>{const l=e.target.closest('li[data-id]');if(l&&(e.key==='Enter'||e.key===' ')){e.preventDefault();pick(l.dataset.id)}});
+const ro=new ResizeObserver(()=>draw());ro.observe(svg);
+draw();
+}
+</script>
+</body>
+</html>
